@@ -572,6 +572,42 @@
     #calib_readout { font-size: 10px; }
     #calib_readout span { word-break: break-word; }
   }
+
+  /* ── Tabs ─────────────────────────────────────────────── */
+  .tabs {
+    display: flex; gap: 0; border-bottom: 1px solid var(--border);
+    margin: -4px 0 22px;
+  }
+  .tab-btn {
+    font-family: 'DM Sans', system-ui, sans-serif; font-size: 11px;
+    text-transform: uppercase; letter-spacing: 1.8px; color: var(--text-mute);
+    background: none; border: none; border-bottom: 2px solid transparent;
+    padding: 10px 18px; margin-bottom: -1px; cursor: pointer;
+    transition: color 0.15s, border-color 0.15s;
+  }
+  .tab-btn:hover { color: var(--text); }
+  .tab-btn.active { color: var(--amber); border-bottom-color: var(--amber); }
+  .tab-pane { display: none; }
+  .tab-pane.active { display: block; }
+
+  /* ── Expected return tab ─────────────────────────────── */
+  .er-controls { grid-template-columns: repeat(4, 1fr) !important; }
+  .er-controls .unit { text-transform: none; letter-spacing: 0; color: var(--text-dim); }
+  .er-table td.er-formula {
+    font-family: 'JetBrains Mono', monospace; font-size: 10px; color: var(--text-dim);
+    text-align: left;
+  }
+  .er-table tr.er-total td {
+    border-top: 1px solid var(--amber-dim); border-bottom: none;
+    color: var(--amber); font-weight: 500;
+  }
+  .er-table tr.er-total td.sc-name { color: var(--amber); }
+  .er-mc-bar { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; }
+  .er-mc-status { font-size: 11px; color: var(--text-mute); font-style: italic; }
+  .er-mc-status.stale { color: var(--amber); }
+  @media (max-width: 900px) {
+    .er-controls { grid-template-columns: repeat(2, 1fr) !important; }
+  }
 </style>
 </head>
 <body>
@@ -729,6 +765,13 @@
 
     <!-- RIGHT: CHARTS & STATS -->
     <section class="canvas-wrap">
+      <div class="tabs">
+        <button class="tab-btn active" data-tab="pricing">Pricing</button>
+        <button class="tab-btn" data-tab="er">Expected return</button>
+      </div>
+
+      <!-- ═══════════ TAB: PRICING ═══════════ -->
+      <div class="tab-pane active" id="tab_pricing">
 
       <!-- Live valuation -->
       <div class="stats stats-5col">
@@ -1133,6 +1176,136 @@
         Issuer call (when enabled): hard call at call price from first call date — issuer caps value at max(call price, conversion value); investor responds optimally (force-convert if in-the-money). No soft-call trigger (e.g. "stock &gt; 130% × N/M days") modeled.<br/>
         Takeover makewhole follows the standard time-value/offer formulation (NY-law style). Real prospectus tables use pre-computed grids with linear interpolation.<br/>
         Standard practitioner approximations — does not capture credit-equity coupling, embedded calls/puts, dilution, or path-dependent features.
+      </div>
+      </div><!-- /tab_pricing -->
+
+      <!-- ═══════════ TAB: EXPECTED RETURN (delta-hedged) ═══════════ -->
+      <div class="tab-pane" id="tab_er">
+
+        <div class="chart-card">
+          <div class="chart-header">
+            <div class="chart-title">Expected return <span style="color: var(--text-mute); font-size: 13px; font-style: normal;">— delta-hedged CB, hedged at σ<sub>I</sub>, over the horizon</span></div>
+          </div>
+
+          <div class="takeover-controls er-controls">
+            <div class="ctrl-inline"><label>Horizon <span class="unit">(yrs)</span></label><input type="number" id="er_h" value="1" step="any"></div>
+            <div class="ctrl-inline"><label>Weight on σ<sub>R</sub> → σ<sub>F</sub> <span class="unit">(%)</span></label><input type="number" id="er_w" value="75" step="any"></div>
+            <div class="ctrl-inline"><label>Vol-of-σ<sub>F</sub> (MC) <span class="unit">(pts)</span></label><input type="number" id="er_volvol" value="8" step="any"></div>
+            <div class="ctrl-inline"><label>σ<sub>I</sub> convergence <span class="unit">(% of gap)</span></label><input type="number" id="er_conv" value="25" step="any"></div>
+            <div class="ctrl-inline"><label>CB funding <span class="unit">(bps over r)</span></label><input type="number" id="er_fund" value="50" step="any"></div>
+            <div class="ctrl-inline"><label>Stock borrow fee <span class="unit">(bps)</span></label><input type="number" id="er_borrow" value="50" step="any"></div>
+            <div class="ctrl-inline"><label>Hedge cost k <span class="unit">(bps round-trip)</span></label><input type="number" id="er_k" value="10" step="any"></div>
+            <div class="ctrl-inline"><label>Margin / haircut <span class="unit">(% of CB)</span></label><input type="number" id="er_margin" value="25" step="any"></div>
+            <div class="ctrl-inline"><label>Real-world PD <span class="unit">(% p.a.)</span></label><input type="number" id="er_pd" value="0.30" step="any"></div>
+            <div class="ctrl-inline"><label>Stock drop at default <span class="unit">(%)</span></label><input type="number" id="er_jump" value="80" step="any"></div>
+            <div class="ctrl-inline"><label>MC paths</label><input type="number" id="er_paths" value="2000" step="500"></div>
+            <div class="ctrl-inline"><label>MC seed</label><input type="number" id="er_seed" value="7" step="1"></div>
+          </div>
+
+          <div class="stats stats-5col">
+            <div class="stat">
+              <div class="stat-label">Forward σ<sub>F</sub></div>
+              <div class="stat-value" id="er_o_sigf">—</div>
+              <div class="stat-sub" id="er_o_sigf_sub">σI — · σR —</div>
+            </div>
+            <div class="stat">
+              <div class="stat-label">E[P&amp;L] per bond</div>
+              <div class="stat-value amber" id="er_o_total">—</div>
+              <div class="stat-sub" id="er_o_total_pct">— of CB</div>
+            </div>
+            <div class="stat">
+              <div class="stat-label">Return on capital</div>
+              <div class="stat-value" id="er_o_roc">—</div>
+              <div class="stat-sub" id="er_o_roc_sub">@ — margin</div>
+            </div>
+            <div class="stat">
+              <div class="stat-label">Gamma net of θ</div>
+              <div class="stat-value" id="er_o_gamma">—</div>
+              <div class="stat-sub" id="er_o_gamma_sub">Γ̄S² —</div>
+            </div>
+            <div class="stat">
+              <div class="stat-label">Breakeven σ<sub>F</sub></div>
+              <div class="stat-value" id="er_o_be">—</div>
+              <div class="stat-sub" id="er_o_be_sub">vs σI —</div>
+            </div>
+          </div>
+
+          <div class="scenario-wrap">
+            <table class="scenario-table er-table">
+              <thead>
+                <tr>
+                  <th>Component</th>
+                  <th>$ / bond</th>
+                  <th>% of CB</th>
+                  <th>% of capital</th>
+                  <th style="text-align:left;">Formula</th>
+                </tr>
+              </thead>
+              <tbody id="er_body"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="chart-card">
+          <div class="chart-header">
+            <div class="chart-title">Return vs forward realized vol <span style="color: var(--text-mute); font-size: 13px; font-style: normal;">— analytic, % of CB over the horizon</span></div>
+            <div class="legend">
+              <div class="legend-item"><div class="legend-dot" style="background: var(--cb);"></div>Total</div>
+              <div class="legend-item"><div class="legend-dot" style="background: var(--bull);"></div>Gamma net of θ</div>
+              <div class="legend-item"><div class="legend-dot" style="background: var(--floor);"></div>Carry (floor + funding + borrow)</div>
+            </div>
+          </div>
+          <div class="chart-container small">
+            <canvas id="chart_er_sens"></canvas>
+          </div>
+        </div>
+
+        <div class="chart-card">
+          <div class="chart-header">
+            <div class="chart-title">Monte Carlo <span style="color: var(--text-mute); font-size: 13px; font-style: normal;">— daily delta-hedge at σ<sub>I</sub>, stochastic σ<sub>F</sub>, call &amp; default events</span></div>
+          </div>
+          <div class="er-mc-bar">
+            <button class="hbtn primary" id="er_run">▶ Run Monte Carlo</button>
+            <span class="er-mc-status" id="er_mc_status">Not run yet.</span>
+          </div>
+          <div class="stats stats-5col">
+            <div class="stat">
+              <div class="stat-label">Mean P&amp;L</div>
+              <div class="stat-value amber" id="er_mc_mean">—</div>
+              <div class="stat-sub" id="er_mc_mean_sub">—</div>
+            </div>
+            <div class="stat">
+              <div class="stat-label">Std dev</div>
+              <div class="stat-value" id="er_mc_std">—</div>
+              <div class="stat-sub" id="er_mc_sharpe">mean/σ —</div>
+            </div>
+            <div class="stat">
+              <div class="stat-label">P5 · P50 · P95</div>
+              <div class="stat-value" id="er_mc_p50" style="font-size: 18px;">—</div>
+              <div class="stat-sub" id="er_mc_pct">—</div>
+            </div>
+            <div class="stat">
+              <div class="stat-label">P(loss)</div>
+              <div class="stat-value" id="er_mc_ploss">—</div>
+              <div class="stat-sub" id="er_mc_es">ES5% —</div>
+            </div>
+            <div class="stat">
+              <div class="stat-label">Early exits</div>
+              <div class="stat-value" id="er_mc_called">—</div>
+              <div class="stat-sub" id="er_mc_def">default —</div>
+            </div>
+          </div>
+          <div class="chart-container small">
+            <canvas id="chart_er_hist"></canvas>
+          </div>
+        </div>
+
+        <div class="footer-note">
+          Hedged-book identity (BS, hedge at σ<sub>I</sub>): option P&amp;L = r·C − (r−q)·Δ·S + ½·Γ·S²·(σ<sub>R</sub>² − σ<sub>I</sub>²). The r·C and (r−q)·Δ·S legs cancel against option funding at r, the short rebate and the dividend paid, leaving only funding spread, borrow fee and the gamma/theta term — so theta is never counted twice.<br/>
+          Forward σ<sub>F</sub> = σ<sub>I</sub> + w·(σ<sub>R</sub> − σ<sub>I</sub>): trailing realized is a poor forward estimate after an event — haircut it. Γ̄S² = average of today's and horizon dollar-gamma at constant spot. Hedging costs: Leland (1985), daily rebalancing. Vega repricing assumes σ<sub>I</sub> moves by the convergence share of (σ<sub>F</sub> − σ<sub>I</sub>), marked at T−h (in the analytic view the gamma term is not reduced by that convergence; in the MC σ<sub>I</sub> drifts linearly, and the hedge follows it).<br/>
+          Credit: floor carry already earns the full spread; the expected loss uses a real-world PD (the risk-neutral hazard s/(1−RR) is shown for reference), with loss = CB − RR·N − Δ·S·drop (the short stock pays off at default).<br/>
+          MC: GBM at drift r−q, per-path σ ~ N(σ<sub>F</sub>, vol-of-σ) floored at 5%, closed-form CB = BF + ratio·BS call (no early conversion premium). Issuer call proxy: if callable, from the first call date the bond is called/converted as soon as parity ≥ call price (gamma stops, hedge unwound). Default: Bernoulli at the real-world PD, CB → RR·N, stock −drop%. The analytic view ignores the issuer call — with a callable bond near the call trigger, trust the MC (gamma and vega are truncated when called). Entry bid/ask on the CB and soft-call N-of-M triggers are not modeled.
+        </div>
       </div>
     </section>
   </main>
@@ -2078,6 +2251,10 @@ function refresh() {
 
   // What-if scenario stress (uses effective vol/spread & analytic base price)
   refreshScenarios({ S, K, Teff, r, q, iv, spread, face, coupon, ratio, cbBase: cb });
+
+  // Expected-return tab (functions defined further down; guarded until wired)
+  window.ER_CTX = { S, K, Teff, r, q, iv, spread, face, coupon, ratio, rv, cbBase: cb };
+  if (window.ER_READY) { refreshExpectedReturn(window.ER_CTX); erSetMcStale(true); }
 }
 
 // ──────────────────────────────────────────────────────────────
@@ -2251,9 +2428,379 @@ function refreshScenarios(ctx) {
 });
 
 // ──────────────────────────────────────────────────────────────
+// EXPECTED RETURN TAB — delta-hedged CB, hedged at σI
+// Decomposition (per bond, over horizon h):
+//   floor carry net of funding · option-premium funding spread · borrow fee
+//   · ½Γ̄S²(σF²−σI²)h · Leland hedging cost · vega repricing · credit EL
+// ──────────────────────────────────────────────────────────────
+const er = { h: 1, w: 75, volvol: 8, conv: 25, fund: 50, borrow: 50, k: 10,
+             margin: 25, pd: 0.30, jump: 80, paths: 2000, seed: 7 };
+const ER_IDS = { h:'er_h', w:'er_w', volvol:'er_volvol', conv:'er_conv', fund:'er_fund',
+                 borrow:'er_borrow', k:'er_k', margin:'er_margin', pd:'er_pd', jump:'er_jump',
+                 paths:'er_paths', seed:'er_seed' };
+let ER_MC = null;          // last Monte Carlo result (for export)
+
+function erForwardVol(ctx) {
+  return Math.max(ctx.iv + er.w / 100 * (ctx.rv - ctx.iv), 0.01);
+}
+
+function erAnalytic(ctx, sigF) {
+  const { S, K, Teff, r, q, iv, spread, face, coupon, ratio } = ctx;
+  const h  = Math.max(Math.min(er.h, Teff - 1e-3), 1e-3);
+  const T2 = Math.max(Teff - h, 1e-3);
+  const fs = er.fund / 1e4, b = er.borrow / 1e4, k = er.k / 1e4;
+  const dt = 1 / 252;
+
+  const bf0 = bondFloor(face, coupon, Teff, r, spread);
+  const bf1 = bondFloor(face, coupon, T2,   r, spread);
+  const opt0 = ratio * bsCall(S, K, Teff, r, q, iv);
+  const cb0  = bf0 + opt0;
+  const shares = ratio * bsCallDelta(S, K, Teff, r, q, iv);
+  const dg0 = ratio * bsCallGamma(S, K, Teff, r, q, iv) * S * S;
+  const dg1 = ratio * bsCallGamma(S, K, T2,   r, q, iv) * S * S;
+  const dGbar = 0.5 * (dg0 + dg1);
+
+  const floorCarry = (bf1 - bf0) + coupon * face * h - bf0 * (r + fs) * h;
+  const optFund    = -opt0 * fs * h;
+  const borrow     = -shares * S * b * h;
+  const gamma      = 0.5 * dGbar * (sigF * sigF - iv * iv) * h;
+  const hedgeCost  = -0.5 * dGbar * sigF * Math.sqrt(2 / Math.PI) * k / Math.sqrt(dt) * h;
+  const dSig       = er.conv / 100 * (sigF - iv);
+  const vegaMTM    = ratio * (bsCall(S, K, T2, r, q, Math.max(iv + dSig, 1e-4)) - bsCall(S, K, T2, r, q, iv));
+  const pdH        = 1 - Math.pow(1 - Math.min(er.pd / 100, 0.9999), h);
+  const lgd        = cb0 - params.RR * face - shares * S * (er.jump / 100);
+  const creditEL   = -pdH * lgd;
+
+  const carry = floorCarry + optFund + borrow;
+  const total = carry + gamma + hedgeCost + vegaMTM + creditEL;
+  return { h, T2, cb0, bf0, opt0, shares, dGbar, dSig, pdH, lgd,
+           floorCarry, optFund, borrow, gamma, hedgeCost, vegaMTM, creditEL, carry, total };
+}
+
+function erBreakeven(ctx) {
+  let lo = 0.01, hi = 3.0;
+  const f = (s) => erAnalytic(ctx, s).total;
+  if (f(lo) > 0) return lo;
+  if (f(hi) < 0) return NaN;
+  for (let i = 0; i < 60; i++) {
+    const m = 0.5 * (lo + hi);
+    if (f(m) > 0) hi = m; else lo = m;
+  }
+  return 0.5 * (lo + hi);
+}
+
+const erSensChart = makeChart('chart_er_sens', [
+  { label: 'Total', borderColor: '#e8c98a', backgroundColor: 'rgba(232,201,138,0.06)',
+    data: [], borderWidth: 2, fill: true, pointRadius: 0, tension: 0.2 },
+  { label: 'Gamma net of θ', borderColor: '#6ab87f', data: [], borderWidth: 1.5,
+    fill: false, pointRadius: 0, tension: 0.2 },
+  { label: 'Carry', borderColor: '#5a8baf', borderDash: [4, 4], data: [], borderWidth: 1.5,
+    fill: false, pointRadius: 0 },
+  { label: 'Current σF', borderColor: '#d96868', backgroundColor: '#d96868',
+    data: [], borderWidth: 0, pointRadius: 6, pointHoverRadius: 8, showLine: false }
+], {
+  xLabel: 'Forward realized vol σF (%)', yLabel: '% of CB',
+  tooltipTitle: (items) => 'σF = ' + parseFloat(items[0].parsed.x).toFixed(1) + '%'
+});
+
+const erHistChart = new Chart(document.getElementById('chart_er_hist').getContext('2d'), {
+  type: 'bar',
+  data: { labels: [], datasets: [{ label: 'Paths', data: [], backgroundColor: [], borderWidth: 0,
+          barPercentage: 1.0, categoryPercentage: 1.0 }] },
+  options: {
+    responsive: true, maintainAspectRatio: false,
+    plugins: {
+      legend: { display: false },
+      tooltip: {
+        backgroundColor: '#0c0c0c', borderColor: '#2a2a2a', borderWidth: 1,
+        titleColor: '#d4a574', bodyColor: '#f0ede4', cornerRadius: 0, padding: 10,
+        titleFont: { family: "'JetBrains Mono', monospace", size: 11 },
+        bodyFont:  { family: "'JetBrains Mono', monospace", size: 11 },
+        callbacks: { title: (it) => 'P&L ≈ ' + it[0].label + '% of CB' }
+      }
+    },
+    scales: {
+      x: { grid: { display: false }, ticks: { color: '#5a5a54', maxTicksLimit: 10 },
+           title: { display: true, text: 'Horizon P&L (% of CB)', color: '#888', font: { size: 11 } } },
+      y: { grid: { color: '#1a1a1a', drawTicks: false }, ticks: { color: '#5a5a54', padding: 8 },
+           title: { display: true, text: 'Paths', color: '#888', font: { size: 11 } } }
+    }
+  }
+});
+
+function erSetMcStale(isStale) {
+  const st = document.getElementById('er_mc_status');
+  if (!ER_MC) return;
+  st.classList.toggle('stale', !!isStale);
+  if (isStale) st.textContent = '⟳ Inputs changed since last run — rerun to update.';
+}
+
+function refreshExpectedReturn(ctx) {
+  const sigF = erForwardVol(ctx);
+  const a = erAnalytic(ctx, sigF);
+  const be = erBreakeven(ctx);
+  const cap = a.cb0 * er.margin / 100;
+  const pc  = (x) => (x / a.cb0 * 100);
+  const pk  = (x) => (cap > 0 ? x / cap * 100 : NaN);
+  const sgn = (x, d=2) => (x >= 0 ? '+' : '') + x.toFixed(d);
+  const cls = (x) => x > 1e-9 ? 'bull' : (x < -1e-9 ? 'bear' : '');
+
+  document.getElementById('er_o_sigf').textContent = (sigF * 100).toFixed(1) + '%';
+  document.getElementById('er_o_sigf_sub').textContent =
+    'σI ' + (ctx.iv * 100).toFixed(1) + ' · σR ' + (ctx.rv * 100).toFixed(1) + ' · gap ' + sgn((sigF - ctx.iv) * 100, 1);
+  document.getElementById('er_o_total').textContent = sgn(a.total) ;
+  document.getElementById('er_o_total_pct').textContent = sgn(pc(a.total)) + '% of CB · ' + a.h.toFixed(2) + 'y';
+  const rocEl = document.getElementById('er_o_roc');
+  rocEl.textContent = sgn(pk(a.total), 1) + '%';
+  rocEl.style.color = a.total >= 0 ? 'var(--bull)' : 'var(--bear)';
+  document.getElementById('er_o_roc_sub').textContent = '@ ' + er.margin.toFixed(0) + '% margin · ann. ' + sgn(pk(a.total) / a.h, 1) + '%';
+  document.getElementById('er_o_gamma').textContent = sgn(a.gamma);
+  document.getElementById('er_o_gamma_sub').textContent = 'Γ̄S² ' + a.dGbar.toFixed(1) + ' · ' + sgn(pc(a.gamma)) + '%';
+  document.getElementById('er_o_be').textContent = isFinite(be) ? (be * 100).toFixed(1) + '%' : '—';
+  document.getElementById('er_o_be_sub').textContent = isFinite(be) ? 'vs σI ' + sgn((be - ctx.iv) * 100, 1) + ' pts' : 'no breakeven < 300%';
+
+  const rows = [
+    ['Floor carry net of funding', a.floorCarry, 'coupon + accretion − BF·(r+f)·h ≈ BF·(s−f)·h'],
+    ['Option premium funding',     a.optFund,    '−f · ratio·C · h'],
+    ['Stock borrow fee',           a.borrow,     '−b · Δ·S · h   (Δ = ' + a.shares.toFixed(3) + ' sh)'],
+    ['Gamma net of theta',         a.gamma,      '½ · Γ̄S² · (σF² − σI²) · h'],
+    ['Hedging costs (Leland)',     a.hedgeCost,  '−½ · Γ̄S² · σF · √(2/π) · k/√δt · h'],
+    ['Vega repricing',             a.vegaMTM,    'ratio·[C(σI+' + (a.dSig * 100).toFixed(1) + 'pt) − C(σI)] @ T−h'],
+    ['Expected credit loss',       a.creditEL,   '−PD(h)·(CB − RR·N − Δ·S·drop) · PD(h) = ' + (a.pdH * 100).toFixed(2) + '%']
+  ];
+  const lam = ctx.spread / Math.max(1 - params.RR, 1e-6);
+  let html = rows.map(([n, v, f]) =>
+    '<tr><td class="sc-name">' + n + '</td>' +
+    '<td class="sc-delta ' + cls(v) + '">' + sgn(v, 3) + '</td>' +
+    '<td class="sc-delta ' + cls(v) + '">' + sgn(pc(v)) + '%</td>' +
+    '<td class="sc-delta ' + cls(v) + '">' + sgn(pk(v), 1) + '%</td>' +
+    '<td class="er-formula">' + f + '</td></tr>').join('');
+  html += '<tr class="er-total"><td class="sc-name">Total expected P&amp;L</td>' +
+          '<td>' + sgn(a.total, 3) + '</td><td>' + sgn(pc(a.total)) + '%</td><td>' + sgn(pk(a.total), 1) + '%</td>' +
+          '<td class="er-formula">CB ' + a.cb0.toFixed(2) + ' · capital ' + cap.toFixed(2) +
+          ' · RN hazard ' + (lam * 100).toFixed(2) + '%/y</td></tr>';
+  document.getElementById('er_body').innerHTML = html;
+
+  // Sensitivity curve vs forward vol
+  const lo = Math.max(ctx.iv - 0.15, 0.02), hi = Math.max(ctx.iv + 0.40, sigF + 0.10);
+  const tot = [], gam = [], car = [];
+  for (let i = 0; i <= 60; i++) {
+    const s = lo + (hi - lo) * i / 60;
+    const x = erAnalytic(ctx, s);
+    tot.push({ x: s * 100, y: pc(x.total) });
+    gam.push({ x: s * 100, y: pc(x.gamma) });
+    car.push({ x: s * 100, y: pc(x.carry) });
+  }
+  erSensChart.data.datasets[0].data = tot;
+  erSensChart.data.datasets[1].data = gam;
+  erSensChart.data.datasets[2].data = car;
+  erSensChart.data.datasets[3].data = [{ x: sigF * 100, y: pc(a.total) }];
+  erSensChart.update('none');
+
+  if (LAST_RESULT) {
+    LAST_RESULT.outputs.expectedReturn = {
+      inputs: { ...er, forwardVol_pct: sigF * 100 },
+      analytic: {
+        horizon_years: a.h, cb: a.cb0, capital: cap,
+        floorCarry: a.floorCarry, optionFunding: a.optFund, borrowFee: a.borrow,
+        gammaNetTheta: a.gamma, hedgingCost: a.hedgeCost, vegaRepricing: a.vegaMTM,
+        creditExpectedLoss: a.creditEL, total: a.total,
+        total_pct_cb: pc(a.total), returnOnCapital_pct: pk(a.total),
+        dollarGammaAvg: a.dGbar, breakevenVol_pct: isFinite(be) ? be * 100 : null
+      },
+      monteCarlo: ER_MC
+    };
+  }
+}
+
+function mulberry32(a) {
+  return function() {
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+
+function runERMonteCarlo(ctx) {
+  const { S, K, Teff, r, q, iv, spread, face, coupon, ratio } = ctx;
+  const sigF = erForwardVol(ctx);
+  const h  = Math.max(Math.min(er.h, Teff - 1e-3), 1e-3);
+  const steps = Math.max(1, Math.round(252 * h));
+  const dt = h / steps, sdt = Math.sqrt(dt);
+  const fs = er.fund / 1e4, b = er.borrow / 1e4, kHalf = er.k / 1e4 / 2;
+  const vv = er.volvol / 100;
+  const dSigTot = er.conv / 100 * (sigF - iv);
+  const pdDay = 1 - Math.pow(1 - Math.min(er.pd / 100, 0.9999), dt);
+  const RRf = params.RR * face, jump = er.jump / 100;
+  const callOn = params.callable, callT = params.callDate, callLvl = params.callPrice / 100 * face;
+  const mu = r - q;
+  const nP = Math.max(100, Math.min(20000, Math.round(er.paths)));
+
+  const bfArr = new Float64Array(steps + 1);
+  for (let i = 0; i <= steps; i++) bfArr[i] = bondFloor(face, coupon, Math.max(Teff - i * dt, 1e-4), r, spread);
+
+  const rnd = mulberry32(Math.round(er.seed) || 1);
+  let spare = null;
+  const gauss = () => {
+    if (spare !== null) { const s = spare; spare = null; return s; }
+    let u = 0, v = 0;
+    while (u === 0) u = rnd();
+    v = rnd();
+    const m = Math.sqrt(-2 * Math.log(u));
+    spare = m * Math.sin(2 * Math.PI * v);
+    return m * Math.cos(2 * Math.PI * v);
+  };
+
+  const cb0 = bfArr[0] + ratio * bsCall(S, K, Teff, r, q, iv);
+  const out = new Float64Array(nP);
+  let nCalled = 0, nDef = 0;
+  for (let p = 0; p < nP; p++) {
+    const sp = Math.max(sigF + vv * gauss(), 0.05);
+    const drift = (mu - 0.5 * sp * sp) * dt, diff = sp * sdt;
+    let s = S, V = cb0, delta = ratio * bsCallDelta(S, K, Teff, r, q, iv);
+    let pnl = -kHalf * delta * S;                       // initial hedge
+    for (let i = 0; i < steps; i++) {
+      const T1 = Math.max(Teff - (i + 1) * dt, 1e-4);
+      const iv1 = Math.max(iv + dSigTot * (i + 1) / steps, 1e-4);
+      const carryDt = coupon * face * dt - V * (r + fs) * dt + delta * s * (r - b - q) * dt;
+      if (rnd() < pdDay) {                              // default
+        const s1 = s * (1 - jump);
+        pnl += (RRf - V) - delta * (s1 - s) + carryDt - kHalf * delta * s1;
+        nDef++; break;
+      }
+      const s1 = s * Math.exp(drift + diff * gauss());
+      let V1 = bfArr[i + 1] + ratio * bsCall(s1, K, T1, r, q, iv1);
+      if (callOn && (i + 1) * dt >= callT - 1e-9 && ratio * s1 >= callLvl) {   // called → convert
+        V1 = Math.max(ratio * s1, callLvl);
+        pnl += (V1 - V) - delta * (s1 - s) + carryDt - kHalf * delta * s1;
+        nCalled++; break;
+      }
+      pnl += (V1 - V) - delta * (s1 - s) + carryDt;
+      const nd = ratio * bsCallDelta(s1, K, T1, r, q, iv1);
+      pnl -= kHalf * Math.abs(nd - delta) * s1;
+      delta = nd; V = V1; s = s1;
+    }
+    out[p] = pnl;
+  }
+
+  const sorted = Array.from(out).sort((x, y) => x - y);
+  const n = sorted.length;
+  const mean = sorted.reduce((a, x) => a + x, 0) / n;
+  const std = Math.sqrt(sorted.reduce((a, x) => a + (x - mean) * (x - mean), 0) / Math.max(n - 1, 1));
+  const pct = (z) => sorted[Math.min(n - 1, Math.max(0, Math.floor(z * (n - 1))))];
+  const nTail = Math.max(1, Math.floor(0.05 * n));
+  const es5 = sorted.slice(0, nTail).reduce((a, x) => a + x, 0) / nTail;
+  const pLoss = sorted.filter(x => x < 0).length / n;
+
+  // Histogram in % of CB
+  const nb = 40, xs = sorted.map(x => x / cb0 * 100);
+  const lo = xs[Math.floor(0.005 * (n - 1))], hi = xs[Math.ceil(0.995 * (n - 1))];
+  const w = (hi - lo) / nb || 1;
+  const counts = new Array(nb).fill(0);
+  xs.forEach(x => { let j = Math.floor((x - lo) / w); j = Math.max(0, Math.min(nb - 1, j)); counts[j]++; });
+  const labels = counts.map((_, j) => (lo + (j + 0.5) * w).toFixed(2));
+
+  return { paths: n, steps, horizon_years: h, forwardVol_pct: sigF * 100, cb: cb0,
+           mean, std, p5: pct(0.05), p50: pct(0.5), p95: pct(0.95), es5, pLoss,
+           calledPct: nCalled / n * 100, defaultPct: nDef / n * 100,
+           hist: { labels, counts } };
+}
+
+function renderERMonteCarlo(res) {
+  const cb = res.cb, cap = cb * er.margin / 100;
+  const sgn = (x, d=2) => (x >= 0 ? '+' : '') + x.toFixed(d);
+  document.getElementById('er_mc_mean').textContent = sgn(res.mean);
+  document.getElementById('er_mc_mean_sub').textContent =
+    sgn(res.mean / cb * 100) + '% CB · ' + sgn(res.mean / cap * 100, 1) + '% cap';
+  document.getElementById('er_mc_std').textContent = res.std.toFixed(2);
+  document.getElementById('er_mc_sharpe').textContent =
+    'mean/σ ' + (res.std > 0 ? (res.mean / res.std).toFixed(2) : '—') + ' · ' + (res.std / cb * 100).toFixed(2) + '% CB';
+  document.getElementById('er_mc_p50').textContent =
+    sgn(res.p5, 1) + ' · ' + sgn(res.p50, 1) + ' · ' + sgn(res.p95, 1);
+  document.getElementById('er_mc_pct').textContent =
+    '% CB: ' + sgn(res.p5 / cb * 100, 1) + ' · ' + sgn(res.p50 / cb * 100, 1) + ' · ' + sgn(res.p95 / cb * 100, 1);
+  document.getElementById('er_mc_ploss').textContent = (res.pLoss * 100).toFixed(1) + '%';
+  document.getElementById('er_mc_es').textContent = 'ES5% ' + sgn(res.es5) + ' (' + sgn(res.es5 / cb * 100, 1) + '% CB)';
+  document.getElementById('er_mc_called').textContent = res.calledPct.toFixed(1) + '%';
+  document.getElementById('er_mc_def').textContent = 'called · default ' + res.defaultPct.toFixed(2) + '%';
+
+  erHistChart.data.labels = res.hist.labels;
+  erHistChart.data.datasets[0].data = res.hist.counts;
+  erHistChart.data.datasets[0].backgroundColor = res.hist.labels.map(l =>
+    parseFloat(l) >= 0 ? 'rgba(106,184,127,0.55)' : 'rgba(217,104,104,0.55)');
+  erHistChart.update('none');
+
+  const st = document.getElementById('er_mc_status');
+  st.classList.remove('stale');
+  st.textContent = res.paths.toLocaleString() + ' paths × ' + res.steps + ' daily steps · σF ' +
+    res.forwardVol_pct.toFixed(1) + '% · ' + res.ms + ' ms';
+}
+
+function erRunMC() {
+  const btn = document.getElementById('er_run');
+  btn.disabled = true; btn.textContent = '… Running';
+  setTimeout(() => {
+    if (!window.ER_CTX) { btn.disabled = false; btn.textContent = '▶ Run Monte Carlo'; return; }
+    const t0 = performance.now();
+    const res = runERMonteCarlo(window.ER_CTX);
+    res.ms = Math.round(performance.now() - t0);
+    const { hist, ...summary } = res;
+    ER_MC = summary;
+    if (LAST_RESULT && LAST_RESULT.outputs.expectedReturn) LAST_RESULT.outputs.expectedReturn.monteCarlo = ER_MC;
+    renderERMonteCarlo(res);
+    btn.disabled = false; btn.textContent = '▶ Run Monte Carlo';
+  }, 20);
+}
+
+Object.entries(ER_IDS).forEach(([key, id]) => {
+  const el = document.getElementById(id);
+  const upd = () => {
+    const v = parseFloat(el.value);
+    if (!isFinite(v)) return;
+    er[key] = v;
+    if (window.ER_CTX) refreshExpectedReturn(window.ER_CTX);
+    erSetMcStale(true);
+  };
+  el.addEventListener('input', upd);
+  el.addEventListener('change', upd);
+});
+document.getElementById('er_run').addEventListener('click', erRunMC);
+
+// Tabs
+function showTab(name) {
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+  document.querySelectorAll('.tab-pane').forEach(p => p.classList.toggle('active', p.id === 'tab_' + name));
+  try { localStorage.setItem('cb_pricer_tab', name); } catch (_) {}
+  // Charts created while hidden have zero size — resize on show.
+  const charts = name === 'er' ? [erSensChart, erHistChart] : [mainChart, greeksChart, takeoverChart];
+  requestAnimationFrame(() => charts.forEach(c => c && c.resize()));
+  if (name === 'er' && !ER_MC) erRunMC();
+}
+document.querySelectorAll('.tab-btn').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
+
+window.ER_READY = true;
+if (window.ER_CTX) refreshExpectedReturn(window.ER_CTX);
+(function initialTab() {
+  let t = null;
+  try { t = new URLSearchParams(window.location.search).get('tab'); } catch (_) {}
+  if (!t) { try { t = localStorage.getItem('cb_pricer_tab'); } catch (_) {} }
+  if (t === 'er') showTab('er');
+})();
+
+// ──────────────────────────────────────────────────────────────
 // Load values from URL query params (e.g. opened from CB index dashboard)
 // Supported: name, face, coupon, T, T_date, K, S, r, q, iv, rv, spread, RR
+//   isin      — default ISIN (dashboard column B)
+//   isin_sec  — SEC-registered ISIN (dashboard column AR); preferred when present
 // ──────────────────────────────────────────────────────────────
+// Prefer the SEC-registered ISIN (column AR) over the plain ISIN (column B)
+// for both the pricer title and the export naming rules.
+function effectiveIsin(qs) {
+  const sec = (qs.get('isin_sec') || '').trim();
+  return sec || qs.get('isin') || null;
+}
+
 (function loadFromURL(){
   try {
     const qs = new URLSearchParams(window.location.search);
@@ -2266,7 +2813,7 @@ function refreshScenarios(ctx) {
       if (!isNaN(n)) FTSE_REF[fk] = n;
     });
     const name = qs.get('name');
-    const isin = qs.get('isin');
+    const isin = effectiveIsin(qs);
     if (name) {
       document.title = name + ' — CB Pricer';
       const label = document.getElementById('cb_name_label');
@@ -2325,7 +2872,7 @@ function buildExport(includeCharts = true) {
       tool: 'cb_pricer',
       version: 'v1.2',
       name: qs.get('name') || null,
-      isin: qs.get('isin') || null,
+      isin: effectiveIsin(qs),
       generatedAt: new Date().toISOString()
     },
     ...JSON.parse(JSON.stringify(LAST_RESULT))
@@ -2342,7 +2889,7 @@ function buildExport(includeCharts = true) {
 
 function exportBaseName() {
   const qs = new URLSearchParams(window.location.search);
-  const raw = qs.get('isin') || qs.get('name') || 'cb_pricing';
+  const raw = effectiveIsin(qs) || qs.get('name') || 'cb_pricing';
   return raw.replace(/[^\w.-]+/g, '_').replace(/^_+|_+$/g, '') || 'cb_pricing';
 }
 
