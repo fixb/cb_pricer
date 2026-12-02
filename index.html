@@ -2881,7 +2881,10 @@ function buildExport(includeCharts = true) {
     payload.charts = {
       priceDecomposition: chartPNG(mainChart),
       greeks: chartPNG(greeksChart),
-      takeover: chartPNG(takeoverChart)
+      takeover: chartPNG(takeoverChart),
+      expectedReturnSensitivity: chartPNG(erSensChart),
+      // MC histogram only once the simulation has been run
+      expectedReturnMonteCarlo: ER_MC ? chartPNG(erHistChart) : null
     };
   }
   return payload;
