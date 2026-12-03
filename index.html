@@ -1265,9 +1265,9 @@
           </div>
 
           <div class="takeover-controls er-controls">
-            <div class="ctrl-inline"><label>Band basis</label><select id="er_basis"><option value="delta">Δ points</option><option value="sigma">k·σ of move</option></select></div>
+            <div class="ctrl-inline"><label>Band basis</label><select id="er_basis"><option value="delta">Δ points</option><option value="sigma" selected>k·σ of move</option></select></div>
             <div class="ctrl-inline" id="ctrl_ertol"><label>Delta rehedge tol <span class="unit">(Δ pts)</span></label><input type="number" id="er_tol" value="3" step="any"></div>
-            <div class="ctrl-inline" id="ctrl_erksig"><label>σ-move band <span class="unit">(×σ<sub>F</sub>, daily)</span></label><input type="number" id="er_ksig" value="1.0" step="any"></div>
+            <div class="ctrl-inline" id="ctrl_erksig"><label>σ-move band <span class="unit">(×σ<sub>F</sub>, daily)</span></label><input type="number" id="er_ksig" value="0.8" step="any"></div>
             <div class="ctrl-inline"><label>Issue size <span class="unit">($mm notional)</span></label><input type="number" id="er_issue" value="500" step="any"></div>
             <div class="ctrl-inline"><label>Arb ownership <span class="unit">(% of issue)</span></label><input type="number" id="er_own" value="40" step="any"></div>
             <div class="ctrl-inline"><label>Stock ADV <span class="unit">(mm shares)</span></label><input type="number" id="er_adv" value="2" step="any"></div>
@@ -2530,7 +2530,7 @@ function refreshScenarios(ctx) {
 // ──────────────────────────────────────────────────────────────
 const er = { h: 1, w: 75, volvol: 8, conv: 25, fund: 50, borrow: 50, k: 10,
              cbspread: 0.50, margin: 25, pd: 0.30, jump: 80, paths: 2000, seed: 7,
-             basis: 'delta', tol: 3, ksig: 1.0, issue: 500, own: 40, adv: 2 };
+             basis: 'sigma', tol: 3, ksig: 0.8, issue: 500, own: 40, adv: 2 };
 const ER_IDS = { h:'er_h', w:'er_w', volvol:'er_volvol', conv:'er_conv', fund:'er_fund',
                  borrow:'er_borrow', k:'er_k', cbspread:'er_cbspread', margin:'er_margin',
                  pd:'er_pd', jump:'er_jump', paths:'er_paths', seed:'er_seed',
