@@ -605,6 +605,10 @@
   .er-mc-bar { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; }
   .er-mc-status { font-size: 11px; color: var(--text-mute); font-style: italic; }
   .er-mc-status.stale { color: var(--amber); }
+  .gb-table tr.gb-edge td { background: rgba(232,201,138,0.07); }
+  .gb-table tr.gb-spot td { background: rgba(217,104,104,0.10); color: var(--amber); }
+  .gb-table td.gb-act-buy  { color: var(--bull); }
+  .gb-table td.gb-act-sell { color: var(--amber); }
   @media (max-width: 900px) {
     .er-controls { grid-template-columns: repeat(2, 1fr) !important; }
   }
@@ -1195,6 +1199,7 @@
             <div class="ctrl-inline"><label>CB funding <span class="unit">(bps over r)</span></label><input type="number" id="er_fund" value="50" step="any"></div>
             <div class="ctrl-inline"><label>Stock borrow fee <span class="unit">(bps)</span></label><input type="number" id="er_borrow" value="50" step="any"></div>
             <div class="ctrl-inline"><label>Hedge cost k <span class="unit">(bps round-trip)</span></label><input type="number" id="er_k" value="10" step="any"></div>
+            <div class="ctrl-inline"><label>CB bid/ask <span class="unit">(% of CB, round trip)</span></label><input type="number" id="er_cbspread" value="0.50" step="any"></div>
             <div class="ctrl-inline"><label>Margin / haircut <span class="unit">(% of CB)</span></label><input type="number" id="er_margin" value="25" step="any"></div>
             <div class="ctrl-inline"><label>Real-world PD <span class="unit">(% p.a.)</span></label><input type="number" id="er_pd" value="0.30" step="any"></div>
             <div class="ctrl-inline"><label>Stock drop at default <span class="unit">(%)</span></label><input type="number" id="er_jump" value="80" step="any"></div>
@@ -1243,6 +1248,75 @@
               </thead>
               <tbody id="er_body"></tbody>
             </table>
+          </div>
+        </div>
+
+        <div class="chart-card">
+          <div class="chart-header">
+            <div class="chart-title">Gamma hedging bands <span style="color: var(--text-mute); font-size: 13px; font-style: normal;">— stock levels to rehedge the delta, widened by arb crowding</span></div>
+          </div>
+
+          <div class="takeover-controls er-controls">
+            <div class="ctrl-inline"><label>Delta rehedge tol <span class="unit">(Δ pts)</span></label><input type="number" id="er_tol" value="3" step="any"></div>
+            <div class="ctrl-inline"><label>Issue size <span class="unit">($mm notional)</span></label><input type="number" id="er_issue" value="500" step="any"></div>
+            <div class="ctrl-inline"><label>Arb ownership <span class="unit">(% of issue)</span></label><input type="number" id="er_own" value="40" step="any"></div>
+            <div class="ctrl-inline"><label>Stock ADV <span class="unit">(mm shares)</span></label><input type="number" id="er_adv" value="2" step="any"></div>
+          </div>
+
+          <div class="stats stats-5col">
+            <div class="stat">
+              <div class="stat-label">Rehedge band</div>
+              <div class="stat-value" id="erb_band" style="font-size: 17px;">—</div>
+              <div class="stat-sub" id="erb_band_sub">±— Δpts</div>
+            </div>
+            <div class="stat">
+              <div class="stat-label">Band width</div>
+              <div class="stat-value" id="erb_width" style="font-size: 17px;">—</div>
+              <div class="stat-sub" id="erb_width_sub">crowding ×—</div>
+            </div>
+            <div class="stat">
+              <div class="stat-label">Street trade / edge</div>
+              <div class="stat-value" id="erb_trade">—</div>
+              <div class="stat-sub" id="erb_trade_sub">per bond —</div>
+            </div>
+            <div class="stat">
+              <div class="stat-label">Street flow vs ADV</div>
+              <div class="stat-value" id="erb_adv">—</div>
+              <div class="stat-sub" id="erb_adv_sub">impact — bps</div>
+            </div>
+            <div class="stat">
+              <div class="stat-label">Scalp − cost / cycle</div>
+              <div class="stat-value" id="erb_edge">—</div>
+              <div class="stat-sub" id="erb_edge_sub">—</div>
+            </div>
+          </div>
+
+          <div class="scenario-wrap">
+            <table class="scenario-table er-table gb-table">
+              <thead>
+                <tr>
+                  <th>Stock</th>
+                  <th>Move</th>
+                  <th>Equity Δ</th>
+                  <th>Hedge (sh/bd)</th>
+                  <th>Trade→neutral</th>
+                  <th>Street (sh)</th>
+                  <th>% ADV</th>
+                  <th style="text-align:left;">Action</th>
+                </tr>
+              </thead>
+              <tbody id="er_band_body"></tbody>
+            </table>
+          </div>
+
+          <div class="chart-container small" style="margin-top: 16px;">
+            <canvas id="chart_er_band"></canvas>
+          </div>
+
+          <div class="footer-note">
+            Bands are the stock levels at which the convert's equity delta has drifted ±(tolerance) delta points from neutral — where a delta-hedged, long-gamma book rehedges: <b>sell stock into rallies, buy on dips</b>. Levels come from the BS delta at σ<sub>I</sub>, so they move with the CB price, the current delta and the vol assumption (a higher σ<sub>I</sub> fattens gamma and tightens the band). <br/>
+            Crowding: with arb bonds = ownership × (issue / face), the street's rehedge at an edge is ratio·(tol/100)·arb-bonds shares. Square-root market impact ≈ 2·σ<sub>daily</sub>·√(flow/ADV) inflates the effective round-trip cost; since an optimal rehedge band scales with cost<sup>1/3</sup>, the band is widened by (k<sub>eff</sub>/k)<sup>1/3</sup> — more arb ownership ⇒ wider band. <br/>
+            Economics per rehedge cycle (per bond): gamma scalp ≈ ½·Γ̄S²·(ΔS/S)² captured on a round trip to the edge and back, vs round-trip cost k·S·ratio·(tol/100). A band is economic when scalp &gt; cost. Issue size, ownership and ADV are desk assumptions, not priced data.
           </div>
         </div>
 
@@ -1304,7 +1378,8 @@
           Hedged-book identity (BS, hedge at σ<sub>I</sub>): option P&amp;L = r·C − (r−q)·Δ·S + ½·Γ·S²·(σ<sub>R</sub>² − σ<sub>I</sub>²). The r·C and (r−q)·Δ·S legs cancel against option funding at r, the short rebate and the dividend paid, leaving only funding spread, borrow fee and the gamma/theta term — so theta is never counted twice.<br/>
           Forward σ<sub>F</sub> = σ<sub>I</sub> + w·(σ<sub>R</sub> − σ<sub>I</sub>): trailing realized is a poor forward estimate after an event — haircut it. Γ̄S² = average of today's and horizon dollar-gamma at constant spot. Hedging costs: Leland (1985), daily rebalancing. Vega repricing assumes σ<sub>I</sub> moves by the convergence share of (σ<sub>F</sub> − σ<sub>I</sub>), marked at T−h (in the analytic view the gamma term is not reduced by that convergence; in the MC σ<sub>I</sub> drifts linearly, and the hedge follows it).<br/>
           Credit: floor carry already earns the full spread; the expected loss uses a real-world PD (the risk-neutral hazard s/(1−RR) is shown for reference), with loss = CB − RR·N − Δ·S·drop (the short stock pays off at default).<br/>
-          MC: GBM at drift r−q, per-path σ ~ N(σ<sub>F</sub>, vol-of-σ) floored at 5%, closed-form CB = BF + ratio·BS call (no early conversion premium). Issuer call proxy: if callable, from the first call date the bond is called/converted as soon as parity ≥ call price (gamma stops, hedge unwound). Default: Bernoulli at the real-world PD, CB → RR·N, stock −drop%. The analytic view ignores the issuer call — with a callable bond near the call trigger, trust the MC (gamma and vega are truncated when called). Entry bid/ask on the CB and soft-call N-of-M triggers are not modeled.
+          CB bid/ask: a one-off round-trip execution cost on the convert itself (buy at the ask, sell at the bid), = −(ba/100)·CB with ba the full quoted spread as a % of CB price. It is a fixed drag — <b>not</b> scaled by the horizon — so it hurts short holding periods most. Applied once in the analytic P&L and subtracted from every MC path at inception (it hits even default/called paths, since the position was still entered). This is the convert leg only; the stock delta-hedge round trips are the hedge-cost k / Leland leg.<br/>
+          MC: GBM at drift r−q, per-path σ ~ N(σ<sub>F</sub>, vol-of-σ) floored at 5%, closed-form CB = BF + ratio·BS call (no early conversion premium). Issuer call proxy: if callable, from the first call date the bond is called/converted as soon as parity ≥ call price (gamma stops, hedge unwound). Default: Bernoulli at the real-world PD, CB → RR·N, stock −drop%. The analytic view ignores the issuer call — with a callable bond near the call trigger, trust the MC (gamma and vega are truncated when called). The CB entry/exit bid/ask is now modeled (see above); soft-call N-of-M triggers are not.
         </div>
       </div>
     </section>
@@ -2434,10 +2509,12 @@ function refreshScenarios(ctx) {
 //   · ½Γ̄S²(σF²−σI²)h · Leland hedging cost · vega repricing · credit EL
 // ──────────────────────────────────────────────────────────────
 const er = { h: 1, w: 75, volvol: 8, conv: 25, fund: 50, borrow: 50, k: 10,
-             margin: 25, pd: 0.30, jump: 80, paths: 2000, seed: 7 };
+             cbspread: 0.50, margin: 25, pd: 0.30, jump: 80, paths: 2000, seed: 7,
+             tol: 3, issue: 500, own: 40, adv: 2 };
 const ER_IDS = { h:'er_h', w:'er_w', volvol:'er_volvol', conv:'er_conv', fund:'er_fund',
-                 borrow:'er_borrow', k:'er_k', margin:'er_margin', pd:'er_pd', jump:'er_jump',
-                 paths:'er_paths', seed:'er_seed' };
+                 borrow:'er_borrow', k:'er_k', cbspread:'er_cbspread', margin:'er_margin',
+                 pd:'er_pd', jump:'er_jump', paths:'er_paths', seed:'er_seed',
+                 tol:'er_tol', issue:'er_issue', own:'er_own', adv:'er_adv' };
 let ER_MC = null;          // last Monte Carlo result (for export)
 
 function erForwardVol(ctx) {
@@ -2470,11 +2547,12 @@ function erAnalytic(ctx, sigF) {
   const pdH        = 1 - Math.pow(1 - Math.min(er.pd / 100, 0.9999), h);
   const lgd        = cb0 - params.RR * face - shares * S * (er.jump / 100);
   const creditEL   = -pdH * lgd;
+  const cbCost     = -(er.cbspread / 100) * cb0;   // round-trip CB bid/ask, one-off over h
 
   const carry = floorCarry + optFund + borrow;
-  const total = carry + gamma + hedgeCost + vegaMTM + creditEL;
+  const total = carry + gamma + hedgeCost + vegaMTM + creditEL + cbCost;
   return { h, T2, cb0, bf0, opt0, shares, dGbar, dSig, pdH, lgd,
-           floorCarry, optFund, borrow, gamma, hedgeCost, vegaMTM, creditEL, carry, total };
+           floorCarry, optFund, borrow, gamma, hedgeCost, vegaMTM, creditEL, cbCost, carry, total };
 }
 
 function erBreakeven(ctx) {
@@ -2502,6 +2580,143 @@ const erSensChart = makeChart('chart_er_sens', [
   xLabel: 'Forward realized vol σF (%)', yLabel: '% of CB',
   tooltipTitle: (items) => 'σF = ' + parseFloat(items[0].parsed.x).toFixed(1) + '%'
 });
+
+// ── Gamma hedging bands ─────────────────────────────────────────
+// Stock levels where a delta-hedged long-gamma book rehedges, from the
+// BS delta at σI; crowding (arb ownership vs ADV) widens the band.
+function solveStockFromDelta(td, K, T, r, q, sigma) {
+  td = Math.min(Math.max(td, 1e-5), 1 - 1e-5);
+  let lo = 1e-4, hi = Math.max(K, 1);
+  while (bsCallDelta(hi, K, T, r, q, sigma) < td && hi < 1e8) hi *= 2;
+  for (let i = 0; i < 80; i++) {
+    const mid = 0.5 * (lo + hi);
+    if (bsCallDelta(mid, K, T, r, q, sigma) < td) lo = mid; else hi = mid;
+  }
+  return 0.5 * (lo + hi);
+}
+
+const erBandChart = makeChart('chart_er_band', [
+  { label: 'Hedge ratio', borderColor: '#e8c98a', data: [], borderWidth: 2,
+    fill: false, pointRadius: 0, tension: 0.2 },
+  { label: 'Buy edge', borderColor: '#6ab87f', backgroundColor: '#6ab87f',
+    data: [], borderWidth: 0, pointRadius: 6, pointHoverRadius: 8, showLine: false },
+  { label: 'Spot', borderColor: '#d96868', backgroundColor: '#d96868',
+    data: [], borderWidth: 0, pointRadius: 6, pointHoverRadius: 8, showLine: false },
+  { label: 'Sell edge', borderColor: '#e8c98a', backgroundColor: '#e8c98a',
+    data: [], borderWidth: 0, pointRadius: 6, pointHoverRadius: 8, showLine: false }
+], { xLabel: 'Stock price ($)', yLabel: 'Hedge shares / bond' });
+
+function refreshGammaBands(ctx) {
+  const { S, K, Teff, r, q, iv, ratio, face } = ctx;
+  const cb  = ctx.cbBase;
+  const tol = Math.max(er.tol, 1e-3);                      // delta pts
+  const bonds    = er.issue * 1e6 / Math.max(face, 1e-9);  // bonds outstanding
+  const arbBonds = Math.max(er.own, 0) / 100 * bonds;
+  const adv      = Math.max(er.adv * 1e6, 1);              // shares / day
+  const d0 = bsCallDelta(S, K, Teff, r, q, iv);
+
+  // Crowding: participation at the base band → square-root impact → wider band.
+  const shPerBondBase = ratio * tol / 100;                 // |Δhedge| per bond at an edge
+  const streetBase    = arbBonds * shPerBondBase;
+  const pBase         = streetBase / adv;
+  const kBase    = Math.max(er.k, 1e-6) / 1e4;             // round-trip cost fraction
+  const sigDaily = iv / Math.sqrt(252);
+  const impactRT = 2 * sigDaily * Math.sqrt(Math.max(pBase, 0)); // round-trip, frac of price
+  const kEff = kBase + impactRT;
+  const m    = Math.pow(kEff / kBase, 1 / 3);              // band scales with cost^(1/3)
+  const tolAdj = tol * m;
+
+  // Adjusted band edges.
+  const sUp = solveStockFromDelta(d0 + tolAdj / 100, K, Teff, r, q, iv);
+  const sDn = solveStockFromDelta(d0 - tolAdj / 100, K, Teff, r, q, iv);
+
+  // Economics per rehedge cycle (base band, up-move representative).
+  const sUpBase = solveStockFromDelta(d0 + tol / 100, K, Teff, r, q, iv);
+  const u    = (sUpBase - S) / S;
+  const dG   = ratio * bsCallGamma(S, K, Teff, r, q, iv) * S * S;  // $ gamma / bond
+  const scalp = 0.5 * dG * u * u;                                 // round trip, $/bond
+  const cost  = kBase * S * shPerBondBase;                        // round trip, $/bond
+  const net   = scalp - cost;
+
+  const streetEdge = arbBonds * ratio * tolAdj / 100;
+  const pAdj = streetEdge / adv;
+
+  const fmtSh = (x) => { const a = Math.abs(x);
+    return a >= 1e6 ? (x / 1e6).toFixed(2) + 'M' : a >= 1e3 ? (x / 1e3).toFixed(0) + 'k' : x.toFixed(0); };
+  const pcCb = (x) => (cb > 0 ? ' · ' + (x >= 0 ? '+' : '') + (x / cb * 100).toFixed(2) + '% CB' : '');
+
+  document.getElementById('erb_band').textContent = '$' + sDn.toFixed(2) + ' ↔ $' + sUp.toFixed(2);
+  document.getElementById('erb_band_sub').textContent =
+    '±' + tolAdj.toFixed(1) + ' Δpts (base ±' + tol.toFixed(1) + ')';
+  document.getElementById('erb_width').textContent =
+    '−' + ((S - sDn) / S * 100).toFixed(1) + '% / +' + ((sUp - S) / S * 100).toFixed(1) + '%';
+  document.getElementById('erb_width_sub').textContent = 'crowding ×' + m.toFixed(2);
+  document.getElementById('erb_trade').textContent = fmtSh(streetEdge) + ' sh';
+  document.getElementById('erb_trade_sub').textContent =
+    'per bond ' + (ratio * tolAdj / 100).toFixed(3) + ' sh';
+  document.getElementById('erb_adv').textContent = (pAdj * 100).toFixed(1) + '% of ADV';
+  document.getElementById('erb_adv_sub').textContent =
+    'arb ' + fmtSh(arbBonds) + ' bd · impact ' + (impactRT * 1e4).toFixed(0) + ' bps';
+  const edgeEl = document.getElementById('erb_edge');
+  edgeEl.textContent = (net >= 0 ? '+' : '') + net.toFixed(3);
+  edgeEl.style.color = net >= 0 ? 'var(--bull)' : 'var(--bear)';
+  document.getElementById('erb_edge_sub').textContent =
+    'scalp ' + scalp.toFixed(3) + ' − cost ' + cost.toFixed(3) + ' $/bd';
+
+  // Ladder: delta offsets at ±1, ±2 adjusted tolerances around spot.
+  const offs = [-2, -1, 0, 1, 2].map(k => k * tolAdj);
+  let html = '';
+  offs.forEach((off, i) => {
+    const tgt   = Math.min(Math.max(d0 + off / 100, 1e-4), 0.9999);
+    const stock = solveStockFromDelta(tgt, K, Teff, r, q, iv);
+    const move  = (stock - S) / S * 100;
+    const hedge = ratio * tgt;
+    const trade = ratio * (tgt - d0);          // + ⇒ short more (sell), − ⇒ buy back
+    const street = arbBonds * trade;
+    const pct   = Math.abs(street) / adv * 100;
+    const isSpot = Math.abs(off) < 1e-9;
+    const cls   = isSpot ? 'gb-spot' : (Math.abs(Math.abs(off) - tolAdj) < 1e-6 ? 'gb-edge' : '');
+    const act   = isSpot ? '— neutral' : (off > 0 ? 'SELL' : 'BUY');
+    const actCls = isSpot ? '' : (off > 0 ? 'gb-act-sell' : 'gb-act-buy');
+    html += '<tr class="' + cls + '">' +
+      '<td class="sc-name">$' + stock.toFixed(2) + (isSpot ? ' (spot)' : '') + '</td>' +
+      '<td class="sc-delta">' + (move >= 0 ? '+' : '') + move.toFixed(1) + '%</td>' +
+      '<td class="sc-delta">' + (tgt * 100).toFixed(1) + '</td>' +
+      '<td class="sc-delta">' + hedge.toFixed(3) + '</td>' +
+      '<td class="sc-delta">' + (isSpot ? '—' : (trade >= 0 ? '+' : '−') + Math.abs(trade).toFixed(3)) + '</td>' +
+      '<td class="sc-delta">' + (isSpot ? '—' : fmtSh(Math.abs(street))) + '</td>' +
+      '<td class="sc-delta">' + (isSpot ? '—' : pct.toFixed(1) + '%') + '</td>' +
+      '<td class="er-formula ' + actCls + '">' + act + '</td></tr>';
+  });
+  document.getElementById('er_band_body').innerHTML = html;
+
+  // Chart: hedge ratio (sh/bond) vs stock, with band edges + spot marked.
+  const lo = Math.min(sDn, S) * 0.85, hi = Math.max(sUp, S) * 1.15;
+  const curve = [];
+  for (let i = 0; i <= 60; i++) {
+    const s = lo + (hi - lo) * i / 60;
+    curve.push({ x: s, y: ratio * bsCallDelta(s, K, Teff, r, q, iv) });
+  }
+  erBandChart.data.datasets[0].data = curve;
+  erBandChart.data.datasets[1].data = [{ x: sDn, y: ratio * bsCallDelta(sDn, K, Teff, r, q, iv) }];
+  erBandChart.data.datasets[2].data = [{ x: S,   y: ratio * d0 }];
+  erBandChart.data.datasets[3].data = [{ x: sUp, y: ratio * bsCallDelta(sUp, K, Teff, r, q, iv) }];
+  erBandChart.update('none');
+
+  if (LAST_RESULT && LAST_RESULT.outputs.expectedReturn) {
+    LAST_RESULT.outputs.expectedReturn.gammaBands = {
+      inputs: { deltaTol_pts: tol, issueNotional_mm: er.issue, arbOwnership_pct: er.own, adv_mm: er.adv },
+      deltaAtSpot_pct: d0 * 100,
+      crowdingMultiplier: m, impactRoundTrip_bps: impactRT * 1e4,
+      tolAdjusted_pts: tolAdj,
+      bandLow: sDn, bandHigh: sUp,
+      widthDown_pct: (S - sDn) / S * 100, widthUp_pct: (sUp - S) / S * 100,
+      streetSharesAtEdge: streetEdge, streetPctADV: pAdj * 100,
+      arbBonds: arbBonds,
+      scalpPerCycle: scalp, costPerCycle: cost, netPerCycle: net, netPerCycle_pctCb: cb > 0 ? net / cb * 100 : null
+    };
+  }
+}
 
 const erHistChart = new Chart(document.getElementById('chart_er_hist').getContext('2d'), {
   type: 'bar',
@@ -2565,6 +2780,7 @@ function refreshExpectedReturn(ctx) {
     ['Stock borrow fee',           a.borrow,     '−b · Δ·S · h   (Δ = ' + a.shares.toFixed(3) + ' sh)'],
     ['Gamma net of theta',         a.gamma,      '½ · Γ̄S² · (σF² − σI²) · h'],
     ['Hedging costs (Leland)',     a.hedgeCost,  '−½ · Γ̄S² · σF · √(2/π) · k/√δt · h'],
+    ['CB bid/ask (round trip)',    a.cbCost,     '−(ba/100)·CB, ba=' + er.cbspread.toFixed(2) + '% · one-off over h'],
     ['Vega repricing',             a.vegaMTM,    'ratio·[C(σI+' + (a.dSig * 100).toFixed(1) + 'pt) − C(σI)] @ T−h'],
     ['Expected credit loss',       a.creditEL,   '−PD(h)·(CB − RR·N − Δ·S·drop) · PD(h) = ' + (a.pdH * 100).toFixed(2) + '%']
   ];
@@ -2603,7 +2819,7 @@ function refreshExpectedReturn(ctx) {
       analytic: {
         horizon_years: a.h, cb: a.cb0, capital: cap,
         floorCarry: a.floorCarry, optionFunding: a.optFund, borrowFee: a.borrow,
-        gammaNetTheta: a.gamma, hedgingCost: a.hedgeCost, vegaRepricing: a.vegaMTM,
+        gammaNetTheta: a.gamma, hedgingCost: a.hedgeCost, cbBidAsk: a.cbCost, vegaRepricing: a.vegaMTM,
         creditExpectedLoss: a.creditEL, total: a.total,
         total_pct_cb: pc(a.total), returnOnCapital_pct: pk(a.total),
         dollarGammaAvg: a.dGbar, breakevenVol_pct: isFinite(be) ? be * 100 : null
@@ -2611,6 +2827,8 @@ function refreshExpectedReturn(ctx) {
       monteCarlo: ER_MC
     };
   }
+
+  refreshGammaBands(ctx);
 }
 
 function mulberry32(a) {
@@ -2653,13 +2871,14 @@ function runERMonteCarlo(ctx) {
   };
 
   const cb0 = bfArr[0] + ratio * bsCall(S, K, Teff, r, q, iv);
+  const cbCost = (er.cbspread / 100) * cb0;             // round-trip CB bid/ask, one-off
   const out = new Float64Array(nP);
   let nCalled = 0, nDef = 0;
   for (let p = 0; p < nP; p++) {
     const sp = Math.max(sigF + vv * gauss(), 0.05);
     const drift = (mu - 0.5 * sp * sp) * dt, diff = sp * sdt;
     let s = S, V = cb0, delta = ratio * bsCallDelta(S, K, Teff, r, q, iv);
-    let pnl = -kHalf * delta * S;                       // initial hedge
+    let pnl = -kHalf * delta * S - cbCost;              // initial hedge + CB entry/exit bid/ask
     for (let i = 0; i < steps; i++) {
       const T1 = Math.max(Teff - (i + 1) * dt, 1e-4);
       const iv1 = Math.max(iv + dSigTot * (i + 1) / steps, 1e-4);
@@ -2773,7 +2992,7 @@ function showTab(name) {
   document.querySelectorAll('.tab-pane').forEach(p => p.classList.toggle('active', p.id === 'tab_' + name));
   try { localStorage.setItem('cb_pricer_tab', name); } catch (_) {}
   // Charts created while hidden have zero size — resize on show.
-  const charts = name === 'er' ? [erSensChart, erHistChart] : [mainChart, greeksChart, takeoverChart];
+  const charts = name === 'er' ? [erBandChart, erSensChart, erHistChart] : [mainChart, greeksChart, takeoverChart];
   requestAnimationFrame(() => charts.forEach(c => c && c.resize()));
   if (name === 'er' && !ER_MC) erRunMC();
 }
@@ -2882,6 +3101,7 @@ function buildExport(includeCharts = true) {
       priceDecomposition: chartPNG(mainChart),
       greeks: chartPNG(greeksChart),
       takeover: chartPNG(takeoverChart),
+      expectedReturnGammaBands: chartPNG(erBandChart),
       expectedReturnSensitivity: chartPNG(erSensChart),
       // MC histogram only once the simulation has been run
       expectedReturnMonteCarlo: ER_MC ? chartPNG(erHistChart) : null
