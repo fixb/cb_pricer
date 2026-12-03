@@ -425,6 +425,14 @@
   .ctrl-inline input::-webkit-inner-spin-button {
     -webkit-appearance: none; margin: 0;
   }
+  .ctrl-inline select {
+    font-family: 'JetBrains Mono', monospace; font-size: 14px;
+    background: var(--bg); border: 1px solid var(--border-strong);
+    color: var(--amber); padding: 8px 10px; outline: none; width: 100%;
+    transition: border-color 0.15s;
+  }
+  .ctrl-inline select:focus { border-color: var(--amber); }
+  .ctrl-inline.disabled { opacity: 0.35; pointer-events: none; }
 
   /* What-if / scenario stress table */
   .scenario-wrap { overflow-x: auto; }
@@ -1257,7 +1265,9 @@
           </div>
 
           <div class="takeover-controls er-controls">
-            <div class="ctrl-inline"><label>Delta rehedge tol <span class="unit">(Δ pts)</span></label><input type="number" id="er_tol" value="3" step="any"></div>
+            <div class="ctrl-inline"><label>Band basis</label><select id="er_basis"><option value="delta">Δ points</option><option value="sigma">k·σ of move</option></select></div>
+            <div class="ctrl-inline" id="ctrl_ertol"><label>Delta rehedge tol <span class="unit">(Δ pts)</span></label><input type="number" id="er_tol" value="3" step="any"></div>
+            <div class="ctrl-inline" id="ctrl_erksig"><label>σ-move band <span class="unit">(×σ<sub>F</sub>, daily)</span></label><input type="number" id="er_ksig" value="1.0" step="any"></div>
             <div class="ctrl-inline"><label>Issue size <span class="unit">($mm notional)</span></label><input type="number" id="er_issue" value="500" step="any"></div>
             <div class="ctrl-inline"><label>Arb ownership <span class="unit">(% of issue)</span></label><input type="number" id="er_own" value="40" step="any"></div>
             <div class="ctrl-inline"><label>Stock ADV <span class="unit">(mm shares)</span></label><input type="number" id="er_adv" value="2" step="any"></div>
@@ -1315,6 +1325,7 @@
 
           <div class="footer-note">
             Bands are the stock levels at which the convert's equity delta has drifted ±(tolerance) delta points from neutral — where a delta-hedged, long-gamma book rehedges: <b>sell stock into rallies, buy on dips</b>. Levels come from the BS delta at σ<sub>I</sub>, so they move with the CB price, the current delta and the vol assumption (a higher σ<sub>I</sub> fattens gamma and tightens the band). <br/>
+            Band basis: <i>Δ points</i> sets the tolerance directly, or <i>k·σ of move</i> sets it from the standard deviation of the stock move — a one-day k·σ move = k·S·σ<sub>F</sub>·√(1/252) — converted to an equivalent delta tolerance via the local gamma (tol<sub>pts</sub> = 100·Γ·ΔS). So a 1σ basis rehedges on a one-standard-deviation daily move; raising σ<sub>F</sub> or k widens the move and the band. <br/>
             Crowding: with arb bonds = ownership × (issue / face), the street's rehedge at an edge is ratio·(tol/100)·arb-bonds shares. Square-root market impact ≈ 2·σ<sub>daily</sub>·√(flow/ADV) inflates the effective round-trip cost; since an optimal rehedge band scales with cost<sup>1/3</sup>, the band is widened by (k<sub>eff</sub>/k)<sup>1/3</sup> — more arb ownership ⇒ wider band. <br/>
             Economics per rehedge cycle (per bond): gamma scalp ≈ ½·Γ̄S²·(ΔS/S)² captured on a round trip to the edge and back, vs round-trip cost k·S·ratio·(tol/100). A band is economic when scalp &gt; cost. Issue size, ownership and ADV are desk assumptions, not priced data.
           </div>
@@ -2510,11 +2521,11 @@ function refreshScenarios(ctx) {
 // ──────────────────────────────────────────────────────────────
 const er = { h: 1, w: 75, volvol: 8, conv: 25, fund: 50, borrow: 50, k: 10,
              cbspread: 0.50, margin: 25, pd: 0.30, jump: 80, paths: 2000, seed: 7,
-             tol: 3, issue: 500, own: 40, adv: 2 };
+             basis: 'delta', tol: 3, ksig: 1.0, issue: 500, own: 40, adv: 2 };
 const ER_IDS = { h:'er_h', w:'er_w', volvol:'er_volvol', conv:'er_conv', fund:'er_fund',
                  borrow:'er_borrow', k:'er_k', cbspread:'er_cbspread', margin:'er_margin',
                  pd:'er_pd', jump:'er_jump', paths:'er_paths', seed:'er_seed',
-                 tol:'er_tol', issue:'er_issue', own:'er_own', adv:'er_adv' };
+                 tol:'er_tol', ksig:'er_ksig', issue:'er_issue', own:'er_own', adv:'er_adv' };
 let ER_MC = null;          // last Monte Carlo result (for export)
 
 function erForwardVol(ctx) {
@@ -2609,7 +2620,17 @@ const erBandChart = makeChart('chart_er_band', [
 function refreshGammaBands(ctx) {
   const { S, K, Teff, r, q, iv, ratio, face } = ctx;
   const cb  = ctx.cbBase;
-  const tol = Math.max(er.tol, 1e-3);                      // delta pts
+
+  // Band basis: delta points (direct) or k × daily σ of the move (σF-based),
+  // converted to an equivalent base delta tolerance via local gamma.
+  let tol, dMove = null;
+  if (er.basis === 'sigma') {
+    const sigMove = erForwardVol(ctx);                     // σF, forward realized
+    dMove = Math.max(er.ksig, 0) * S * sigMove * Math.sqrt(1 / 252);  // 1-day k-σ move, $
+    tol = Math.max(100 * bsCallGamma(S, K, Teff, r, q, iv) * dMove, 1e-3);
+  } else {
+    tol = Math.max(er.tol, 1e-3);                          // delta pts
+  }
   const bonds    = er.issue * 1e6 / Math.max(face, 1e-9);  // bonds outstanding
   const arbBonds = Math.max(er.own, 0) / 100 * bonds;
   const adv      = Math.max(er.adv * 1e6, 1);              // shares / day
@@ -2646,8 +2667,9 @@ function refreshGammaBands(ctx) {
   const pcCb = (x) => (cb > 0 ? ' · ' + (x >= 0 ? '+' : '') + (x / cb * 100).toFixed(2) + '% CB' : '');
 
   document.getElementById('erb_band').textContent = '$' + sDn.toFixed(2) + ' ↔ $' + sUp.toFixed(2);
-  document.getElementById('erb_band_sub').textContent =
-    '±' + tolAdj.toFixed(1) + ' Δpts (base ±' + tol.toFixed(1) + ')';
+  document.getElementById('erb_band_sub').textContent = er.basis === 'sigma'
+    ? '±' + tolAdj.toFixed(1) + ' Δpts · ' + er.ksig.toFixed(2) + '·σF ≈ $' + dMove.toFixed(2) + '/d'
+    : '±' + tolAdj.toFixed(1) + ' Δpts (base ±' + tol.toFixed(1) + ')';
   document.getElementById('erb_width').textContent =
     '−' + ((S - sDn) / S * 100).toFixed(1) + '% / +' + ((sUp - S) / S * 100).toFixed(1) + '%';
   document.getElementById('erb_width_sub').textContent = 'crowding ×' + m.toFixed(2);
@@ -2705,7 +2727,8 @@ function refreshGammaBands(ctx) {
 
   if (LAST_RESULT && LAST_RESULT.outputs.expectedReturn) {
     LAST_RESULT.outputs.expectedReturn.gammaBands = {
-      inputs: { deltaTol_pts: tol, issueNotional_mm: er.issue, arbOwnership_pct: er.own, adv_mm: er.adv },
+      inputs: { basis: er.basis, deltaTol_pts: tol, ksigDaily: er.ksig,
+                sigMove_usd: dMove, issueNotional_mm: er.issue, arbOwnership_pct: er.own, adv_mm: er.adv },
       deltaAtSpot_pct: d0 * 100,
       crowdingMultiplier: m, impactRoundTrip_bps: impactRT * 1e4,
       tolAdjusted_pts: tolAdj,
@@ -2984,6 +3007,17 @@ Object.entries(ER_IDS).forEach(([key, id]) => {
   el.addEventListener('input', upd);
   el.addEventListener('change', upd);
 });
+const erBasisEl = document.getElementById('er_basis');
+function updateBandBasisUI() {
+  document.getElementById('ctrl_ertol').classList.toggle('disabled', er.basis === 'sigma');
+  document.getElementById('ctrl_erksig').classList.toggle('disabled', er.basis !== 'sigma');
+}
+erBasisEl.addEventListener('change', () => {
+  er.basis = erBasisEl.value;
+  updateBandBasisUI();
+  if (window.ER_CTX) refreshExpectedReturn(window.ER_CTX);
+});
+updateBandBasisUI();
 document.getElementById('er_run').addEventListener('click', erRunMC);
 
 // Tabs
