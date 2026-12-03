@@ -1319,12 +1319,21 @@
             </table>
           </div>
 
-          <div class="chart-container small" style="margin-top: 16px;">
+          <div class="chart-header" style="margin-top: 20px;">
+            <div class="chart-title">Where to trade <span style="color: var(--text-mute); font-size: 13px; font-style: normal;">— shares to hold short per bond vs stock; rehedge only outside the band</span></div>
+            <div class="legend">
+              <div class="legend-item"><div class="legend-dot" style="background: var(--bull);"></div>Buy back (dip)</div>
+              <div class="legend-item"><div class="legend-dot" style="background: var(--bear);"></div>Spot / hold</div>
+              <div class="legend-item"><div class="legend-dot" style="background: var(--amber);"></div>Sell more (rally)</div>
+              <div class="legend-item"><div class="legend-dot" style="background: rgba(232,201,138,0.18);"></div>No-trade band</div>
+            </div>
+          </div>
+          <div class="chart-container small">
             <canvas id="chart_er_band"></canvas>
           </div>
 
           <div class="footer-note">
-            Bands are the stock levels at which the convert's equity delta has drifted ±(tolerance) delta points from neutral — where a delta-hedged, long-gamma book rehedges: <b>sell stock into rallies, buy on dips</b>. Levels come from the BS delta at σ<sub>I</sub>, so they move with the CB price, the current delta and the vol assumption (a higher σ<sub>I</sub> fattens gamma and tightens the band). <br/>
+            Bands are the stock levels at which the convert's equity delta has drifted ±(tolerance) delta points from neutral — where a delta-hedged, long-gamma book rehedges: <b>sell stock into rallies, buy on dips</b>. Levels come from the BS delta at σ<sub>I</sub>, so they move with the CB price, the current delta and the vol assumption (a higher σ<sub>I</sub> fattens gamma and tightens the band). On the chart the shaded zone is the <b>hold</b> band; the curve is the short shares you carry per bond at each stock level (its slope is the gamma), so you buy back as the stock dips to the green edge and sell more as it rallies to the amber edge. <br/>
             Band basis: <i>Δ points</i> sets the tolerance directly, or <i>k·σ of move</i> sets it from the standard deviation of the stock move — a one-day k·σ move = k·S·σ<sub>F</sub>·√(1/252) — converted to an equivalent delta tolerance via the local gamma (tol<sub>pts</sub> = 100·Γ·ΔS). So a 1σ basis rehedges on a one-standard-deviation daily move; raising σ<sub>F</sub> or k widens the move and the band. <br/>
             Crowding: with arb bonds = ownership × (issue / face), the street's rehedge at an edge is ratio·(tol/100)·arb-bonds shares. Square-root market impact ≈ 2·σ<sub>daily</sub>·√(flow/ADV) inflates the effective round-trip cost; since an optimal rehedge band scales with cost<sup>1/3</sup>, the band is widened by (k<sub>eff</sub>/k)<sup>1/3</sup> — more arb ownership ⇒ wider band. <br/>
             Economics per rehedge cycle (per bond): gamma scalp ≈ ½·Γ̄S²·(ΔS/S)² captured on a round trip to the edge and back, vs round-trip cost k·S·ratio·(tol/100). A band is economic when scalp &gt; cost. Issue size, ownership and ADV are desk assumptions, not priced data.
@@ -2606,16 +2615,88 @@ function solveStockFromDelta(td, K, T, r, q, sigma) {
   return 0.5 * (lo + hi);
 }
 
-const erBandChart = makeChart('chart_er_band', [
-  { label: 'Hedge ratio', borderColor: '#e8c98a', data: [], borderWidth: 2,
-    fill: false, pointRadius: 0, tension: 0.2 },
-  { label: 'Buy edge', borderColor: '#6ab87f', backgroundColor: '#6ab87f',
-    data: [], borderWidth: 0, pointRadius: 6, pointHoverRadius: 8, showLine: false },
-  { label: 'Spot', borderColor: '#d96868', backgroundColor: '#d96868',
-    data: [], borderWidth: 0, pointRadius: 6, pointHoverRadius: 8, showLine: false },
-  { label: 'Sell edge', borderColor: '#e8c98a', backgroundColor: '#e8c98a',
-    data: [], borderWidth: 0, pointRadius: 6, pointHoverRadius: 8, showLine: false }
-], { xLabel: 'Stock price ($)', yLabel: 'Hedge shares / bond' });
+// Plugin: shade the no-trade band, draw edge/spot verticals and BUY/HOLD/SELL
+// labels so the chart reads as "where do I trade" at a glance.
+const erBandZonesPlugin = {
+  id: 'erBandZones',
+  beforeDatasetsDraw(chart) {
+    const b = chart.$bands; if (!b) return;
+    const { ctx, chartArea: ca, scales: { x } } = chart;
+    const xLo = x.getPixelForValue(b.sDn), xHi = x.getPixelForValue(b.sUp), xS = x.getPixelForValue(b.S);
+    ctx.save();
+    ctx.fillStyle = 'rgba(232,201,138,0.10)';
+    ctx.fillRect(xLo, ca.top, xHi - xLo, ca.bottom - ca.top);
+    const vline = (px, color, dash) => {
+      ctx.beginPath(); ctx.setLineDash(dash || []); ctx.lineWidth = 1.5;
+      ctx.strokeStyle = color; ctx.moveTo(px, ca.top); ctx.lineTo(px, ca.bottom);
+      ctx.stroke(); ctx.setLineDash([]);
+    };
+    vline(xLo, '#6ab87f'); vline(xHi, '#e8c98a'); vline(xS, '#d96868', [4, 4]);
+    ctx.restore();
+  },
+  afterDatasetsDraw(chart) {
+    const b = chart.$bands; if (!b) return;
+    const { ctx, chartArea: ca, scales: { x } } = chart;
+    const xLo = x.getPixelForValue(b.sDn), xHi = x.getPixelForValue(b.sUp), xS = x.getPixelForValue(b.S);
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.font = "600 11px 'JetBrains Mono', monospace";
+    ctx.textBaseline = 'top';
+    const yTop = ca.top + 6;
+    ctx.fillStyle = '#6ab87f'; if (xLo - ca.left > 46) ctx.fillText('◄ BUY the dip', (ca.left + xLo) / 2, yTop);
+    ctx.fillStyle = '#9a8e6a'; ctx.fillText('HOLD (no trade)', (xLo + xHi) / 2, yTop);
+    ctx.fillStyle = '#e8c98a'; if (ca.right - xHi > 46) ctx.fillText('SELL the rally ►', (xHi + ca.right) / 2, yTop);
+    ctx.font = "600 10px 'JetBrains Mono', monospace";
+    ctx.textBaseline = 'bottom';
+    const yBot = ca.bottom - 5;
+    ctx.fillStyle = '#6ab87f'; ctx.fillText('$' + b.sDn.toFixed(2), xLo, yBot);
+    ctx.fillStyle = '#e8c98a'; ctx.fillText('$' + b.sUp.toFixed(2), xHi, yBot);
+    ctx.fillStyle = '#d96868'; ctx.textBaseline = 'top'; ctx.fillText('spot', xS, ca.top + 22);
+    ctx.restore();
+  }
+};
+
+const erBandChart = new Chart(document.getElementById('chart_er_band').getContext('2d'), {
+  type: 'line',
+  data: { datasets: [
+    { label: 'Short shares to hold / bond', borderColor: '#e8c98a', data: [], borderWidth: 2,
+      fill: false, pointRadius: 0, tension: 0.2 },
+    { label: 'Buy back (dip)', borderColor: '#6ab87f', backgroundColor: '#6ab87f',
+      data: [], borderWidth: 0, pointRadius: 6, pointHoverRadius: 8, showLine: false },
+    { label: 'Spot (hold)', borderColor: '#d96868', backgroundColor: '#d96868',
+      data: [], borderWidth: 0, pointRadius: 6, pointHoverRadius: 8, showLine: false },
+    { label: 'Sell more (rally)', borderColor: '#e8c98a', backgroundColor: '#e8c98a',
+      data: [], borderWidth: 0, pointRadius: 6, pointHoverRadius: 8, showLine: false }
+  ] },
+  plugins: [erBandZonesPlugin],
+  options: {
+    responsive: true, maintainAspectRatio: false,
+    interaction: { mode: 'nearest', intersect: false },
+    plugins: {
+      legend: { display: false },
+      tooltip: {
+        backgroundColor: '#0c0c0c', borderColor: '#2a2a2a', borderWidth: 1,
+        titleColor: '#d4a574', bodyColor: '#f0ede4', cornerRadius: 0, padding: 10,
+        titleFont: { family: "'JetBrains Mono', monospace", size: 11 },
+        bodyFont:  { family: "'JetBrains Mono', monospace", size: 11 },
+        callbacks: {
+          title: (it) => 'S = $' + parseFloat(it[0].parsed.x).toFixed(2),
+          label: (it) => it.datasetIndex === 0
+            ? 'Hold ' + it.parsed.y.toFixed(3) + ' sh/bond short here'
+            : it.dataset.label + ': ' + it.parsed.y.toFixed(3) + ' sh/bond'
+        }
+      }
+    },
+    scales: {
+      x: { type: 'linear', grid: { color: grid, drawTicks: false },
+           ticks: { color: tickColor, padding: 8 },
+           title: { display: true, text: 'Stock price ($)', color: '#888', font: { size: 11 } } },
+      y: { grid: { color: grid, drawTicks: false },
+           ticks: { color: tickColor, padding: 8 },
+           title: { display: true, text: 'Short shares / bond', color: '#888', font: { size: 11 } } }
+    }
+  }
+});
 
 function refreshGammaBands(ctx) {
   const { S, K, Teff, r, q, iv, ratio, face } = ctx;
@@ -2712,17 +2793,20 @@ function refreshGammaBands(ctx) {
   });
   document.getElementById('er_band_body').innerHTML = html;
 
-  // Chart: hedge ratio (sh/bond) vs stock, with band edges + spot marked.
-  const lo = Math.min(sDn, S) * 0.85, hi = Math.max(sUp, S) * 1.15;
+  // Chart: short shares to hold / bond vs stock, centred on the band so it
+  // fills a readable share of the frame in both bases; band + edges shaded by plugin.
+  const halfBand = Math.max(sUp - S, S - sDn, 0.04 * S);
+  const lo = Math.max(S - 2.6 * halfBand, 0.5), hi = S + 2.6 * halfBand;
   const curve = [];
-  for (let i = 0; i <= 60; i++) {
-    const s = lo + (hi - lo) * i / 60;
+  for (let i = 0; i <= 80; i++) {
+    const s = lo + (hi - lo) * i / 80;
     curve.push({ x: s, y: ratio * bsCallDelta(s, K, Teff, r, q, iv) });
   }
   erBandChart.data.datasets[0].data = curve;
   erBandChart.data.datasets[1].data = [{ x: sDn, y: ratio * bsCallDelta(sDn, K, Teff, r, q, iv) }];
   erBandChart.data.datasets[2].data = [{ x: S,   y: ratio * d0 }];
   erBandChart.data.datasets[3].data = [{ x: sUp, y: ratio * bsCallDelta(sUp, K, Teff, r, q, iv) }];
+  erBandChart.$bands = { sDn, sUp, S };
   erBandChart.update('none');
 
   if (LAST_RESULT && LAST_RESULT.outputs.expectedReturn) {
