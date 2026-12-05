@@ -810,6 +810,7 @@
           <div class="stat-label">Yield to Maturity</div>
           <div class="stat-value" id="o_ytm">—</div>
           <div class="stat-sub" id="o_yieldp">yield pickup —</div>
+          <div class="stat-sub" id="o_ytm_mkt">@ mkt —</div>
         </div>
         <div class="stat">
           <div class="stat-label">Downside <span style="opacity:0.45; font-weight:400;">(no default)</span></div>
@@ -1185,6 +1186,7 @@
 
       <div class="footer-note">
         BS view: CB ≈ Bond Floor (PV @ r+spread) + Conversion Ratio × Black-Scholes Call (European, no early conversion).<br/>
+        Yield to maturity: IRR of the straight-debt cashflows (coupons + redemption, no conversion), Newton-solved. The headline YTM is struck on the model fair value; when a benchmark market price is deep-linked it is also shown struck on that traded price (&ldquo;@ mkt&rdquo;) — the two diverge whenever the CB trades away from model fair value, as for a busted name priced below its bond floor.<br/>
         Bond-floor stock price: the stock S* at which conversion value equals the floor, parity = ratio·S* = Bond Floor ⇒ S* = Bond Floor / ratio. Below S* the converted shares are worth less than straight debt, so the floor is the binding value (busted convertible). The CB fair value still sits above the floor at S* by its remaining option time value and only tends to the floor asymptotically as S → 0.<br/>
         Binomial view: CRR tree with Tsiveriotis-Fernandes split — equity component discounted at r, bond component at r+spread, with American conversion at every node. Continuous-coupon approximation, 200 steps.<br/>
         Issuer call (when enabled): hard call at call price from first call date — issuer caps value at max(call price, conversion value); investor responds optimally (force-convert if in-the-money). No soft-call trigger (e.g. "stock &gt; 130% × N/M days") modeled.<br/>
@@ -2158,6 +2160,17 @@ function refresh() {
   const ytm = cbYTM(cb, face, coupon, Teff);
   document.getElementById('o_ytm').textContent = (ytm * 100).toFixed(2) + '%';
   document.getElementById('o_yieldp').textContent = 'pickup vs RF: ' + ((ytm - r) * 10000).toFixed(0) + ' bps';
+  // YTM on the actual market/benchmark price (when deep-linked). The headline
+  // YTM above is struck on the model fair value (cb); desks quote YTM on the
+  // traded price, so for a CB trading away from fair value the two diverge.
+  const ytmMktEl = document.getElementById('o_ytm_mkt');
+  if (FTSE_REF.cb != null) {
+    const ytmMkt = cbYTM(FTSE_REF.cb, face, coupon, Teff);
+    ytmMktEl.textContent = '@ mkt ' + FTSE_REF.cb.toFixed(2) + ': ' + (ytmMkt * 100).toFixed(2) + '%';
+    ytmMktEl.style.display = '';
+  } else {
+    ytmMktEl.style.display = 'none';
+  }
 
   // Downside / max loss: market view (stock → 0, no default) loses CB − Bond Floor.
   // Absolute max loss (default day-1) loses CB − recovery × face.
