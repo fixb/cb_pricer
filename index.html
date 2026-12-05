@@ -803,6 +803,7 @@
           <div class="stat-label">Bond Floor</div>
           <div class="stat-value" id="o_floor">—</div>
           <div class="stat-sub" id="o_floor_premium">prem —</div>
+          <div class="stat-sub" id="o_floor_stock">parity = floor @ S —</div>
           <div class="stat-ref" id="o_floor_ref"></div>
         </div>
         <div class="stat">
@@ -1184,6 +1185,7 @@
 
       <div class="footer-note">
         BS view: CB ≈ Bond Floor (PV @ r+spread) + Conversion Ratio × Black-Scholes Call (European, no early conversion).<br/>
+        Bond-floor stock price: the stock S* at which conversion value equals the floor, parity = ratio·S* = Bond Floor ⇒ S* = Bond Floor / ratio. Below S* the converted shares are worth less than straight debt, so the floor is the binding value (busted convertible). The CB fair value still sits above the floor at S* by its remaining option time value and only tends to the floor asymptotically as S → 0.<br/>
         Binomial view: CRR tree with Tsiveriotis-Fernandes split — equity component discounted at r, bond component at r+spread, with American conversion at every node. Continuous-coupon approximation, 200 steps.<br/>
         Issuer call (when enabled): hard call at call price from first call date — issuer caps value at max(call price, conversion value); investor responds optimally (force-convert if in-the-money). No soft-call trigger (e.g. "stock &gt; 130% × N/M days") modeled.<br/>
         Takeover makewhole follows the standard time-value/offer formulation (NY-law style). Real prospectus tables use pre-computed grids with linear interpolation.<br/>
@@ -2144,6 +2146,14 @@ function refresh() {
   if (FTSE_REF.bf != null) bfLines.push('<span class="lbl">FTSE inv:</span> ' + FTSE_REF.bf.toFixed(2) + deltaHtml(bf, FTSE_REF.bf));
   setRef('o_floor_ref', bfLines);
   document.getElementById('o_floor_premium').textContent = 'prem ' + (floorPremium >= 0 ? '+' : '') + floorPremium.toFixed(1) + '%';
+  // Stock price at which conversion value (parity) equals the bond floor:
+  // ratio·S* = bf  ⇒  S* = bf / ratio. Below S*, converting is worth less
+  // than the floor, so the bond floor is the binding value (busted convertible).
+  const floorStock = bf / ratio;
+  const floorDrop  = S > 0 ? (floorStock / S - 1) * 100 : 0;
+  document.getElementById('o_floor_stock').textContent =
+    'parity = floor @ S ' + fmt.$(floorStock) +
+    (S > 0 ? ' (' + (floorDrop >= 0 ? '+' : '') + floorDrop.toFixed(0) + '%)' : '');
 
   const ytm = cbYTM(cb, face, coupon, Teff);
   document.getElementById('o_ytm').textContent = (ytm * 100).toFixed(2) + '%';
